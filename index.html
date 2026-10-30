@@ -153,9 +153,24 @@
     .header-right {
       display: flex;
       align-items: center;
-      gap: 2rem;
+      gap: 1.5rem;
       margin-left: auto;
     }
+
+    /* META BUTTON STYLE */
+    .meta-btn {
+      font-size: 13px;
+      color: #ffffff;
+      background: #0668E1; /* Meta Blue */
+      border: none;
+      border-radius: 8px;
+      padding: 0.5rem 1rem;
+      cursor: pointer;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-weight: 600;
+      transition: opacity 0.2s;
+    }
+    .meta-btn:hover { opacity: 0.85; }
 
     .refresh-indicator {
       font-size: 13px;
@@ -486,6 +501,7 @@
       <h2 class="header-title">Dashboard</h2>
     </div>
     <div class="header-right">
+      <button class="meta-btn" onclick="connectMeta()" id="meta-connect-btn">Connect Meta</button>
       <div class="refresh-indicator">
         <span>↻</span>
         <span id="countdown">30</span>s
@@ -567,6 +583,12 @@
   const API_BASE = 'https://lead-management-fysh.onrender.com/api';
   const API_URL  = `${API_BASE}/leads`;
   const AUTH_URL = `${API_BASE}/auth`;
+
+  // META CONFIGURATION
+  const META_APP_ID = '28608669255412912';
+  const META_REDIRECT_URI = 'https://demo.parvkhandelwal.me/';
+  const META_AUTH_URL = `${API_BASE}/meta/connect`;
+
   const SESSION_TOKEN_KEY = 'dashboardToken';
   const REFRESH_INTERVAL = 30;
 
@@ -575,9 +597,46 @@
   let countdownVal  = REFRESH_INTERVAL;
   let countdownTimer;
 
+  // ─── META CONNECTION FLOW ─────────────────────────────────
+  function connectMeta() {
+    const scope = "instagram_basic,instagram_manage_messages,whatsapp_business_management,whatsapp_business_messaging";
+    const fbLoginUrl = `https://www.facebook.com/v19.0/dialog/oauth?client_id=${META_APP_ID}&redirect_uri=${encodeURIComponent(META_REDIRECT_URI)}&response_type=code&scope=${scope}`;
+    window.location.href = fbLoginUrl;
+  }
+
+  async function processMetaCode(code) {
+    // Remove the code from URL immediately so refreshing the page doesn't resend it
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    const btn = document.getElementById('meta-connect-btn');
+    btn.textContent = 'Connecting...';
+    btn.disabled = true;
+
+    try {
+      const res = await fetch(META_AUTH_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders()
+        },
+        body: JSON.stringify({ code: code })
+      });
+
+      if (!res.ok) throw new Error('Failed to link Meta accounts');
+
+      alert('Success! WhatsApp and Instagram are now connected to your profile.');
+      btn.textContent = 'Meta Connected';
+      btn.style.background = '#10b981'; // Turn green on success
+    } catch (err) {
+      console.error(err);
+      alert('Error connecting Meta. Please try again.');
+      btn.textContent = 'Connect Meta';
+      btn.disabled = false;
+    }
+  }
+
   // ─── AUTH ─────────────────────────────────────────────────
   async function tryLogin() {
-    // IMPORTANT: Grabbing both username and password values
     const usrVal = document.getElementById('usr-input').value.trim();
     const pwdVal = document.getElementById('pwd-input').value.trim();
     const errorEl = document.getElementById('auth-error');
@@ -594,7 +653,6 @@
     loginBtn.textContent = 'Signing in...';
 
     try {
-      // IMPORTANT: Sending both in the JSON body
       const res = await fetch(AUTH_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -617,11 +675,19 @@
       } catch (_) {}
 
       sessionStorage.setItem(SESSION_TOKEN_KEY, token || 'validated');
-      showDashboard();
+
+      // If there's a pending Meta code in URL, process it now
+      const urlParams = new URLSearchParams(window.location.search);
+      const code = urlParams.get('code');
+      if (code) {
+        showDashboard();
+        processMetaCode(code);
+      } else {
+        location.reload(); // Reload to start cleanly
+      }
     } catch (err) {
       errorEl.textContent = err.message || 'Authentication failed.';
       errorEl.style.display = 'block';
-    } finally {
       loginBtn.disabled = false;
       loginBtn.textContent = 'Sign in';
     }
@@ -635,9 +701,21 @@
   // ─── INIT ─────────────────────────────────────────────────
   window.addEventListener('load', () => {
     document.getElementById('loading').style.display = 'none';
+
+    // Check if Meta redirected back with a code
+    const urlParams = new URLSearchParams(window.location.search);
+    const code = urlParams.get('code');
+
     if (sessionStorage.getItem(SESSION_TOKEN_KEY)) {
       showDashboard();
+      if (code) {
+        processMetaCode(code);
+      }
     } else {
+      if (code) {
+        // Clear code if not logged in to prevent messy URLs
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
       document.getElementById('auth-screen').style.display = 'flex';
     }
   });
