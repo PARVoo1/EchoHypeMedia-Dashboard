@@ -1,0 +1,401 @@
+@import "tailwindcss";
+
+/* ── VEDRIO DESIGN SYSTEM TOKENS (matched to vedrio.com) ────── */
+@theme {
+  --color-paper: #f2f0ec;
+  --color-stone: #e0dcdf;
+  --color-ink: #1b1026;
+  --color-plum: #371f50;
+  --color-lime: #c9f53b;
+  --color-lime-bright: #dcff6b;
+  --color-line: #cbc5cd;
+  --color-dust: #a79fad;
+  --color-soft: #625a6b;
+  --color-signal: #ff5a1f;
+  --color-meta: #0668e1;
+  --color-meta-hover: #1476ee;
+  --color-emerald-ok: #10b981;
+  --color-danger: #b3121a;
+
+  --font-sans: "Host Grotesk", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Host Grotesk", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-dot: "Doto", "Spline Sans Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-size: 17px;
+    line-height: 1.625;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background: var(--color-lime);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-plum);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px var(--color-lime);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+@layer components {
+/* ── EDITORIAL SHELL & CONTINUOUS GUIDE RAILS ───────────────── */
+.shell {
+  width: min(1240px, 100% - 2rem);
+  margin-inline: auto;
+}
+
+.rail {
+  width: min(1240px, 100% - 2rem);
+  margin-inline: auto;
+  border-inline: 1px solid var(--color-line);
+  padding-inline: clamp(1rem, 3vw, 2.5rem);
+}
+
+.rail-dark {
+  border-inline-color: rgba(255, 255, 255, 0.14);
+}
+
+/* ── SECTION STRIP LABEL BAR (ABOUT US / 001) ───────────────── */
+.strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  padding: 0.72rem 1.1rem;
+  margin-inline: calc(-1 * clamp(1rem, 3vw, 2.5rem) + 0.3rem);
+}
+
+.strip-lime {
+  background: var(--color-lime);
+  color: var(--color-ink);
+}
+
+.strip-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--color-lime);
+  flex-shrink: 0;
+}
+
+.strip-lime .strip-dot {
+  background: var(--color-ink);
+}
+
+/* ── VEDRIO SIGNATURE BUTTONS (0px SHARP CORNERS) ───────────── */
+.btn-vedrio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3.1rem;
+  padding: 0.72rem 1.45rem;
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.1;
+  transition: background-size 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+              background-color 0.18s ease,
+              color 0.2s ease,
+              border-color 0.2s ease,
+              transform 0.15s ease;
+}
+
+.btn-vedrio:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-vedrio:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  min-height: 2.4rem;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.8rem;
+}
+
+/* Primary Ink button with upward lime sweep */
+.btn-ink {
+  background: linear-gradient(var(--color-lime) 0 0) 0 100% / 100% 0 no-repeat var(--color-ink);
+  color: var(--color-paper);
+  border: 1.5px solid var(--color-ink);
+}
+
+.btn-ink:hover:not(:disabled) {
+  background-size: 100% 100%;
+  color: var(--color-ink);
+}
+
+/* High-contrast Lime button for dark / CTA backgrounds */
+.btn-lime {
+  background: var(--color-lime);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-lime);
+}
+
+.btn-lime:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+/* Secondary Stone button with animated crosshair corner brackets */
+.btn-mark {
+  position: relative;
+  background: var(--color-stone);
+  color: var(--color-ink);
+  border: 1px solid transparent;
+}
+
+.btn-mark::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--color-ink), var(--color-ink)) top left / 11px 1.5px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) top left / 1.5px 11px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) top right / 11px 1.5px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) top right / 1.5px 11px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) bottom left / 11px 1.5px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) bottom left / 1.5px 11px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) bottom right / 11px 1.5px no-repeat,
+    linear-gradient(var(--color-ink), var(--color-ink)) bottom right / 1.5px 11px no-repeat;
+  transition: inset 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.btn-mark:hover:not(:disabled) {
+  background: var(--color-lime);
+}
+
+.btn-mark:hover:not(:disabled)::before {
+  inset: -2px;
+}
+
+/* Meta Blue OAuth button */
+.btn-meta {
+  background: var(--color-meta);
+  color: #ffffff;
+  border: 1.5px solid var(--color-meta);
+}
+
+.btn-meta:hover:not(:disabled) {
+  background: var(--color-meta-hover);
+  border-color: var(--color-meta-hover);
+}
+
+.btn-meta.is-connected {
+  background: var(--color-lime);
+  color: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
+.btn-meta.is-connected:hover:not(:disabled) {
+  background: #dcff6b;
+}
+
+/* Subtle paper outline button */
+.btn-outline {
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+}
+
+.btn-outline:hover:not(:disabled) {
+  border-color: var(--color-ink);
+  background: var(--color-stone);
+}
+
+/* ── CARDS WITH HARD LIME OFFSET SHADOW ON HOVER ────────────── */
+.card-editorial {
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+  border-radius: 0;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+              box-shadow 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+              border-color 0.2s ease;
+}
+
+.card-editorial:hover {
+  translate: 0 -6px;
+  box-shadow: 0 6px 0 var(--color-lime);
+  border-color: var(--color-ink);
+}
+
+/* ── HERO LIME HIGHLIGHT WIPE ───────────────────────────────── */
+.hl-lime {
+  position: relative;
+  display: inline-block;
+  z-index: 0;
+  padding-inline: 0.08em;
+}
+
+.hl-lime::before {
+  content: "";
+  position: absolute;
+  inset: 0.06em -0.06em 0.02em;
+  background: var(--color-lime);
+  z-index: -1;
+  transform-origin: left center;
+  animation: wipe 0.7s cubic-bezier(0.7, 0, 0.2, 1) 0.25s both;
+}
+
+@keyframes wipe {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* ── STICKY DOG-EARED LIME TAG ──────────────────────────────── */
+.sticky-tag {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 9.5rem;
+  min-height: 9.2rem;
+  padding: 1rem;
+  background: var(--color-lime);
+  color: var(--color-ink);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 16% 100%, 0 87%);
+  rotate: -2deg;
+  transition: rotate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.2s ease;
+  box-shadow: 0 12px 26px rgba(27, 16, 38, 0.14);
+}
+
+.sticky-tag:hover {
+  rotate: 2deg;
+  transform: translateY(-3px);
+}
+
+/* ── MARQUEE LOOP ───────────────────────────────────────────── */
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: vedrio-slide 34s linear infinite;
+}
+
+.marquee-wrap:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes vedrio-slide {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+/* ── AUTH MODAL SIGNATURE GRADIENT SHEET ────────────────────── */
+.vedrio-sheet {
+  background:
+    radial-gradient(90% 70% at 100% 0, #cdb9e6, rgba(205, 185, 230, 0)),
+    radial-gradient(80% 70% at 0 100%, #dcf58f, rgba(220, 245, 143, 0)),
+    linear-gradient(135deg, #fbfaf8, #ebe7ec);
+}
+
+.vedrio-modal-pane {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px #ffffff;
+}
+
+/* ── FORM INPUTS (SHARP EDITORIAL) ──────────────────────────── */
+.vedrio-input {
+  width: 100%;
+  background: #ffffff;
+  color: var(--color-ink);
+  border: 1.5px solid #857b8d;
+  border-radius: 0;
+  padding: 0.72rem 0.9rem;
+  font-size: 0.95rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vedrio-input::placeholder {
+  color: #6c6375;
+}
+
+.vedrio-input:focus {
+  outline: none;
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 2px var(--color-lime);
+}
+
+/* ── CUSTOM SELECT ARROW ────────────────────────────────────── */
+.vedrio-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231b1026' stroke-width='2.6'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  padding-right: 2.1rem;
+}
+
+/* ── DOT-MATRIX SERVICE ICON POP ────────────────────────────── */
+.dot-pic circle {
+  transition: fill 0.25s ease, transform 0.25s ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.card-editorial:hover .dot-pic circle.on {
+  fill: var(--color-ink);
+  transform: scale(1.18);
+}
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hl-lime::before {
+    animation: none;
+    transform: scaleX(1);
+  }
+  .marquee-track {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── PRINT / UTILITY ────────────────────────────────────────── */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
