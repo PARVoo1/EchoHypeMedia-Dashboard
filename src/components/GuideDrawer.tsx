@@ -1,34 +1,41 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, X } from 'lucide-react';
-import type { MetaConnectionState } from '../types';
+import type { MetaStatusResponse } from '../types';
 
 interface GuideDrawerProps {
   open: boolean;
   onClose: () => void;
-  metaState: MetaConnectionState;
-  onConnectMeta: () => void;
+  metaStatus: MetaStatusResponse;
+  onConnectWhatsApp: () => void;
+  onConnectInstagram: () => void;
 }
 
 const STEPS = [
   {
     num: '1',
-    title: 'Connect WhatsApp & Instagram',
-    desc: 'Click Connect Meta to authorize your WhatsApp Business Account and Instagram messaging permissions via official Meta Login.',
+    title: 'Connect WhatsApp (Embedded Signup)',
+    desc: 'Use Connect WhatsApp to launch official Meta Embedded Signup v4/v5 coexistence onboarding for your Business Account.',
   },
   {
     num: '2',
-    title: 'Monitor Real-Time Leads',
-    desc: 'Your table refreshes automatically every 30 seconds. Filter by Status or Month to focus on priority follow-ups.',
+    title: 'Connect Instagram (Unified Login)',
+    desc: 'Use Connect Instagram (separate flow) to authorize Instagram DM access and reply directly from the CRM.',
   },
   {
     num: '3',
-    title: 'Call & Update Pipeline Stage',
-    desc: 'Click any phone link to dial directly. Move leads across New → Contacted → Done to track monthly conversion rates.',
+    title: 'Reply & Manage Templates',
+    desc: 'Click any lead row to open the two-way Chat Drawer. Submit approved message templates inside the WhatsApp Templates tab for 24-hour re-engagement.',
   },
 ];
 
-export function GuideDrawer({ open, onClose, metaState, onConnectMeta }: GuideDrawerProps) {
+export function GuideDrawer({
+  open,
+  onClose,
+  metaStatus,
+  onConnectWhatsApp,
+  onConnectInstagram,
+}: GuideDrawerProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -41,9 +48,6 @@ export function GuideDrawer({ open, onClose, metaState, onConnectMeta }: GuideDr
       document.body.style.overflow = '';
     };
   }, [open, onClose]);
-
-  const isConnected = metaState === 'connected';
-  const isConnecting = metaState === 'connecting';
 
   return (
     <AnimatePresence>
@@ -92,7 +96,7 @@ export function GuideDrawer({ open, onClose, metaState, onConnectMeta }: GuideDr
                 Vedrio CRM Quick Guide
               </h3>
               <p className="mt-1.5 text-[14.5px] text-soft">
-                Follow these three steps anytime to keep your lead pipeline syncing smoothly.
+                Follow these three steps anytime to keep WhatsApp and Instagram syncing cleanly.
               </p>
             </div>
 
@@ -102,9 +106,7 @@ export function GuideDrawer({ open, onClose, metaState, onConnectMeta }: GuideDr
                   key={step.num}
                   className="bg-stone/55 border border-line border-t-[3px] border-t-ink p-4 flex gap-4 items-start"
                 >
-                  <span
-                    className="font-dot text-3xl font-bold text-plum leading-none shrink-0 tabular"
-                  >
+                  <span className="font-dot text-3xl font-bold text-plum leading-none shrink-0 tabular">
                     {step.num}
                   </span>
                   <div>
@@ -117,30 +119,53 @@ export function GuideDrawer({ open, onClose, metaState, onConnectMeta }: GuideDr
               ))}
             </div>
 
-            <div className="p-6 bg-stone/70 border-t border-line flex flex-col gap-3">
-              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.06em]">
-                <span className="text-soft">Meta Status</span>
+            <div className="p-6 bg-stone/70 border-t border-line flex flex-col gap-2.5">
+              <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.06em]">
+                <span className="text-soft">WhatsApp</span>
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 border font-medium ${
-                    isConnected
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 border font-medium ${
+                    metaStatus.whatsappConnected
                       ? 'bg-lime text-ink border-ink'
-                      : isConnecting
-                      ? 'bg-meta text-white border-meta'
                       : 'bg-paper text-ink border-ink/40'
                   }`}
                 >
-                  {isConnected && <Check className="h-3 w-3" />}
-                  {isConnected ? 'Connected' : isConnecting ? 'Connecting...' : 'Not Connected'}
+                  {metaStatus.whatsappConnected && <Check className="h-3 w-3" />}
+                  {metaStatus.whatsappConnected ? 'Connected' : 'Not Connected'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.06em] mb-1">
+                <span className="text-soft">Instagram</span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 border font-medium ${
+                    metaStatus.instagramConnected
+                      ? 'bg-lime text-ink border-ink'
+                      : 'bg-paper text-ink border-ink/40'
+                  }`}
+                >
+                  {metaStatus.instagramConnected && <Check className="h-3 w-3" />}
+                  {metaStatus.instagramConnected ? 'Connected' : 'Not Connected'}
                 </span>
               </div>
 
               <button
                 type="button"
-                disabled={isConnecting}
-                onClick={onConnectMeta}
-                className={`btn-vedrio btn-meta w-full ${isConnected ? 'is-connected' : ''}`}
+                onClick={() => {
+                  onClose();
+                  onConnectWhatsApp();
+                }}
+                className="btn-vedrio btn-ink btn-sm w-full"
               >
-                {isConnected ? 'Meta Connected' : isConnecting ? 'Connecting...' : 'Connect Meta'}
+                {metaStatus.whatsappConnected ? 'Reconnect WhatsApp' : 'Connect WhatsApp'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onConnectInstagram();
+                }}
+                className="btn-vedrio btn-meta btn-sm w-full"
+              >
+                {metaStatus.instagramConnected ? 'Reconnect Instagram' : 'Connect Instagram'}
               </button>
 
               <p className="text-center font-mono text-[11px] uppercase tracking-[0.04em] text-soft pt-1">

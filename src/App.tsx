@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { META_IG_REDIRECT_URI } from './config';
+import type { AuthSession, AuthTab, AuthView, ToastItem, ToastType } from './types';
+import { connectInstagramRequest, UnauthorizedError } from './utils/api';
 import {
-  BANNER_DISMISSED_KEY,
-  buildMetaOAuthUrl,
-  META_CONNECTED_KEY,
-  SESSION_TOKEN_KEY,
-} from './config';
-import type { AuthTab, MetaConnectionState, ToastItem, ToastType } from './types';
-import { connectMetaCodeRequest, UnauthorizedError } from './utils/api';
+  clearStoredSession,
+  getStoredSession,
+  saveStoredSession,
+} from './utils/format';
 import { AuthModal } from './components/AuthModal';
 import { Dashboard } from './components/Dashboard';
 import { LandingPage } from './components/LandingPage';
@@ -14,13 +14,16 @@ import { ToastContainer } from './components/ToastContainer';
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [authed, setAuthed] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalTab, setAuthModalTab] = useState<AuthTab>('login');
-  const [highlightMetaGuide, setHighlightMetaGuide] = useState(false);
-  const [metaState, setMetaState] = useState<MetaConnectionState>(() =>
-    sessionStorage.getItem(META_CONNECTED_KEY) === 'true' ? 'connected' : 'idle'
-  );
+  const [authModalView, setAuthModalView] = useState<AuthView>('login');
+  const [authInitialAlert, setAuthInitialAlert] = useState<{
+    msg: string;
+    type: 'error' | 'success';
+  } | null>(null);
+
+  const [connectingIg, setConnectingIg] = useState(false);
+  const [metaRefreshKey, setMetaRefreshKey] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const processedCodeRef = useRef(false);
 
@@ -42,102 +45,108 @@ export default function App() {
   );
 
   const handleLogout = useCallback(() => {
-    sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    sessionStorage.removeItem(META_CONNECTED_KEY);
-    sessionStorage.removeItem(BANNER_DISMISSED_KEY);
-    setMetaState('idle');
-    setHighlightMetaGuide(false);
-    setAuthed(false);
+    clearStoredSession();
+    setSession(null);
+    setAuthInitialAlert(null);
   }, []);
 
-  const processMetaCode = useCallback(
-    async (code: string) => {
-      // Immediately clean ?code= from the URL so refreshing never resends it
+  const handleUnauthorized = useCallback(() => {
+    clearStoredSession();
+    setSession(null);
+    setAuthModalView('login');
+    setAuthInitialAlert({
+      msg: 'Session expired, please sign in again.',
+      type: 'error',
+    });
+    setAuthModalOpen(true);
+    notify('Session expired, please sign in again.', 'warning', 5000);
+  }, [notify]);
+
+  const processInstagramCode = useCallback(
+    async (rawCode: string) => {
+      // Clean URL immediately so refreshing does not resend the OAuth code
       window.history.replaceState({}, document.title, window.location.pathname);
 
-      setMetaState('connecting');
-      notify('Linking your WhatsApp & Instagram accounts...', 'info', 3500);
+      const cleanCode = rawCode.replace(/#_$/, '').trim();
+      if (!cleanCode) return;
+
+      setConnectingIg(true);
+      notify('Linking your Instagram account...', 'info', 3500);
 
       try {
-        await connectMetaCodeRequest(code);
-        sessionStorage.setItem(META_CONNECTED_KEY, 'true');
-        sessionStorage.removeItem(BANNER_DISMISSED_KEY);
-        setMetaState('connected');
-        notify('Success! WhatsApp and Instagram are now connected to your profile.', 'success', 5500);
+        await connectInstagramRequest({
+          code: cleanCode,
+          redirectUri: META_IG_REDIRECT_URI,
+        });
+        notify('Instagram account connected successfully!', 'success', 5500);
+        setMetaRefreshKey((k) => k + 1);
       } catch (err) {
         if (err instanceof UnauthorizedError) {
-          handleLogout();
+          handleUnauthorized();
           return;
         }
-        console.error('Meta connect error:', err);
-        setMetaState('idle');
         notify(
-          err instanceof Error ? err.message : 'Error connecting Meta. Please try again.',
+          err instanceof Error ? err.message : 'Failed to connect Instagram account.',
           'error',
           5500
         );
+      } finally {
+        setConnectingIg(false);
       }
     },
-    [handleLogout, notify]
+    [handleUnauthorized, notify]
   );
 
-  const handleConnectMeta = useCallback(() => {
-    window.location.href = buildMetaOAuthUrl();
-  }, []);
-
-  // Initial load routing & Meta OAuth ?code= check
+  // Initial load: restore { token, username, email } from localStorage & handle Instagram ?code=
   useEffect(() => {
+    const stored = getStoredSession();
     const urlParams = new URLSearchParams(window.location.search);
     const code = urlParams.get('code');
-    const hasToken = Boolean(sessionStorage.getItem(SESSION_TOKEN_KEY));
 
-    if (hasToken) {
-      setAuthed(true);
+    if (stored) {
+      setSession(stored);
       if (code && !processedCodeRef.current) {
         processedCodeRef.current = true;
-        processMetaCode(code);
+        processInstagramCode(code);
       }
     } else {
       if (code) {
         window.history.replaceState({}, document.title, window.location.pathname);
       }
-      setAuthed(false);
+      setSession(null);
     }
 
     setReady(true);
-  }, [processMetaCode]);
+  }, [processInstagramCode]);
 
   const handleOpenAuth = (tab: AuthTab) => {
-    setAuthModalTab(tab);
+    setAuthInitialAlert(null);
+    setAuthModalView(tab);
     setAuthModalOpen(true);
   };
 
-  const handleLoginSuccess = (token: string) => {
-    sessionStorage.setItem(SESSION_TOKEN_KEY, token || 'validated');
+  const handleAuthSuccess = (
+    nextSession: AuthSession,
+    options?: { isNewSignup?: boolean }
+  ) => {
+    saveStoredSession(nextSession);
+    setSession(nextSession);
     setAuthModalOpen(false);
-    setHighlightMetaGuide(false);
-    setAuthed(true);
-    notify('Signed in successfully. Welcome to Vedrio CRM!', 'success', 3500);
+    setAuthInitialAlert(null);
+    notify(
+      options?.isNewSignup
+        ? 'Email verified! Welcome to Vedrio CRM.'
+        : 'Signed in successfully. Welcome back!',
+      'success',
+      4000
+    );
 
     const urlParams = new URLSearchParams(window.location.search);
     const code = urlParams.get('code');
     if (code && !processedCodeRef.current) {
       processedCodeRef.current = true;
-      processMetaCode(code);
+      processInstagramCode(code);
     }
-  };
-
-  const handleRegisterWithToken = (token: string) => {
-    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
-    sessionStorage.removeItem(BANNER_DISMISSED_KEY);
-    setAuthModalOpen(false);
-    setHighlightMetaGuide(true);
-    setAuthed(true);
-    notify(
-      'Account created! Next, connect your Meta accounts to start syncing leads.',
-      'success',
-      5500
-    );
   };
 
   if (!ready) {
@@ -153,12 +162,12 @@ export default function App() {
 
   return (
     <>
-      {authed ? (
+      {session ? (
         <Dashboard
-          metaState={metaState}
-          highlightMetaGuide={highlightMetaGuide}
-          onClearMetaHighlight={() => setHighlightMetaGuide(false)}
-          onConnectMeta={handleConnectMeta}
+          session={session}
+          metaRefreshKey={metaRefreshKey}
+          connectingIg={connectingIg}
+          onUnauthorized={handleUnauthorized}
           onLogout={handleLogout}
           onNotify={notify}
         />
@@ -168,10 +177,10 @@ export default function App() {
 
       <AuthModal
         open={authModalOpen}
-        initialTab={authModalTab}
+        initialView={authModalView}
+        initialAlert={authInitialAlert}
         onClose={() => setAuthModalOpen(false)}
-        onLoginSuccess={handleLoginSuccess}
-        onRegisterWithToken={handleRegisterWithToken}
+        onAuthSuccess={handleAuthSuccess}
         onNotify={notify}
       />
 

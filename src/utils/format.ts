@@ -1,22 +1,50 @@
-import { SESSION_TOKEN_KEY } from '../config';
+import { AUTH_STORAGE_KEY } from '../config';
+import type { AuthSession } from '../types';
 
 export const MONTH_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ] as const;
 
-export function getAuthHeaders(): Record<string, string> {
-  const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
-  return token && token !== 'validated' ? { Authorization: `Bearer ${token}` } : {};
+export function getStoredSession(): AuthSession | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    if (!parsed || typeof parsed.token !== 'string' || !parsed.token) return null;
+    return {
+      token: parsed.token,
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+    };
+  } catch {
+    return null;
+  }
 }
 
-export function isToday(dateStr: string): boolean {
+export function saveStoredSession(session: AuthSession): void {
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+}
+
+export function clearStoredSession(): void {
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+export function getAuthHeaders(): Record<string, string> {
+  const session = getStoredSession();
+  return session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+}
+
+export function isToday(dateStr?: string | null): boolean {
+  if (!dateStr) return false;
   const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
   const now = new Date();
   return d.toDateString() === now.toDateString();
 }
 
-export function formatDate(dateStr: string): string {
+export function formatDate(dateStr?: string | null): string {
+  if (!dateStr) return '—';
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return '—';
   const now = new Date();
@@ -28,12 +56,33 @@ export function formatDate(dateStr: string): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export function getMonthOptions(leads: { createdAt: string }[]): { value: string; label: string }[] {
+export function formatTime(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function getMonthOptions(leads: { createdAt?: string | null; lastMessageAt?: string | null }[]): {
+  value: string;
+  label: string;
+}[] {
   const unique = Array.from(
     new Set(
       leads
         .map((l) => {
-          const d = new Date(l.createdAt);
+          const src = l.lastMessageAt || l.createdAt;
+          if (!src) return null;
+          const d = new Date(src);
           if (Number.isNaN(d.getTime())) return null;
           return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         })

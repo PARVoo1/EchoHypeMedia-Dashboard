@@ -1,69 +1,277 @@
-import { API_URL, AUTH_URL, META_AUTH_URL, REGISTER_URL } from '../config';
-import type { AuthResponse, Lead, LeadStatus } from '../types';
+import { API_BASE } from '../config';
+import type {
+  AuthSession,
+  CreateTemplateResponse,
+  Lead,
+  LeadStatus,
+  MessageResponseDto,
+  MetaStatusResponse,
+  TemplateCategory,
+  WhatsAppTemplate,
+} from '../types';
 import { getAuthHeaders } from './format';
 
 export class UnauthorizedError extends Error {
-  constructor() {
-    super('Unauthorized');
+  constructor(message = 'Session expired, please sign in again.') {
+    super(message);
     this.name = 'UnauthorizedError';
   }
 }
 
-async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = (await res.json()) as AuthResponse;
-    if (data?.error) return data.error;
-    if (data?.message) return data.message;
-  } catch {
-    // Non-JSON response; keep fallback
+export class VerificationRequiredError extends Error {
+  email: string;
+  constructor(message: string, email: string) {
+    super(message);
+    this.name = 'VerificationRequiredError';
+    this.email = email;
   }
+}
+
+export class ApiError extends Error {
+  status: number;
+  code?: string | number;
+  data?: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    status: number,
+    code?: string | number,
+    data?: Record<string, unknown>
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+async function readJsonSafe(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function extractErrorMessage(data: Record<string, unknown> | null, fallback: string): string {
+  if (!data) return fallback;
+  if (typeof data.error === 'string' && data.error.trim()) return data.error;
+  if (typeof data.message === 'string' && data.message.trim()) return data.message;
   return fallback;
 }
 
-export async function loginRequest(username: string, password: string): Promise<string> {
-  const res = await fetch(AUTH_URL, {
+function extractAuthSession(
+  data: Record<string, unknown> | null,
+  fallbackUser = '',
+  fallbackEmail = ''
+): AuthSession {
+  const token = typeof data?.token === 'string' ? data.token : '';
+  if (!token) {
+    throw new Error('Authentication succeeded without a token. Please try again.');
+  }
+  return {
+    token,
+    username: typeof data?.username === 'string' ? data.username : fallbackUser,
+    email: typeof data?.email === 'string' ? data.email : fallbackEmail,
+  };
+}
+
+// ─── AUTH ENDPOINTS ─────────────────────────────────────────────
+
+export async function loginRequest(identifier: string, password: string): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/api/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ identifier, password }),
   });
 
-  if (!res.ok) {
-    const fallback = res.status === 401 ? 'Invalid username or password.' : 'Authentication failed.';
-    const msg = res.status === 401 ? fallback : await parseErrorMessage(res, fallback);
-    throw new Error(msg);
+  const data = await readJsonSafe(res);
+
+  if (res.status === 403 && data?.requiresVerification === true) {
+    const email = typeof data.email === 'string' && data.email.trim()
+      ? data.email.trim()
+      : identifier.includes('@')
+      ? identifier.trim()
+      : '';
+    throw new VerificationRequiredError(
+      extractErrorMessage(data, 'Please verify your email address before signing in.'),
+      email
+    );
   }
 
-  try {
-    const data = (await res.json()) as AuthResponse;
-    return data?.token || '';
-  } catch {
-    return '';
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(
+        data,
+        res.status === 401 ? 'Invalid email/username or password.' : 'Sign in failed.'
+      ),
+      res.status
+    );
   }
+
+  return extractAuthSession(data, identifier, identifier.includes('@') ? identifier : '');
 }
 
 export async function registerRequest(payload: {
   username: string;
   email: string;
   password: string;
-  businessName?: string;
-}): Promise<string> {
-  const res = await fetch(REGISTER_URL, {
+}): Promise<{ message: string; email: string }> {
+  const res = await fetch(`${API_BASE}/api/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 
+  const data = await readJsonSafe(res);
   if (!res.ok) {
-    throw new Error(await parseErrorMessage(res, 'Unable to create account right now.'));
+    throw new ApiError(
+      extractErrorMessage(data, 'Unable to create account right now.'),
+      res.status
+    );
   }
 
-  try {
-    const data = (await res.json()) as AuthResponse;
-    return data?.token || '';
-  } catch {
-    return '';
-  }
+  return {
+    message:
+      typeof data?.message === 'string' && data.message.trim()
+        ? data.message
+        : 'Account created! Enter the 6-digit verification code sent to your email.',
+    email: typeof data?.email === 'string' && data.email.trim() ? data.email : payload.email,
+  };
 }
+
+export async function verifyOtpRequest(email: string, otp: string): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/api/auth/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp }),
+  });
+
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Invalid or expired verification code.'),
+      res.status
+    );
+  }
+
+  return extractAuthSession(data, '', email);
+}
+
+export async function resendOtpRequest(email: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/api/auth/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Unable to resend verification code right now.'),
+      res.status
+    );
+  }
+
+  return typeof data?.message === 'string' && data.message.trim()
+    ? data.message
+    : 'A fresh verification code has been sent to your email.';
+}
+
+export async function googleSignInRequest(idToken: string): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/api/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+  });
+
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Google sign-in failed. Please try again.'),
+      res.status
+    );
+  }
+
+  return extractAuthSession(data);
+}
+
+// ─── PROTECTED API HELPER ───────────────────────────────────────
+
+async function protectedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...getAuthHeaders(),
+      ...(init.headers || {}),
+    },
+  });
+
+  if (res.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  return res;
+}
+
+// ─── META INTEGRATIONS ENDPOINTS ────────────────────────────────
+
+export async function fetchMetaStatusRequest(): Promise<MetaStatusResponse> {
+  const res = await protectedFetch('/api/meta/status');
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(extractErrorMessage(data, 'Could not load Meta status.'), res.status);
+  }
+  return {
+    whatsappConnected: Boolean(data?.whatsappConnected),
+    whatsappWabaId: typeof data?.whatsappWabaId === 'string' ? data.whatsappWabaId : null,
+    whatsappNumberId: typeof data?.whatsappNumberId === 'string' ? data.whatsappNumberId : null,
+    instagramConnected: Boolean(data?.instagramConnected),
+    instagramId: typeof data?.instagramId === 'string' ? data.instagramId : null,
+  };
+}
+
+export async function connectWhatsAppRequest(payload: {
+  code: string;
+  wabaId?: string | null;
+  phoneNumberId?: string | null;
+}): Promise<Record<string, unknown> | null> {
+  const res = await protectedFetch('/api/meta/connect/whatsapp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to connect WhatsApp Business account.'),
+      res.status
+    );
+  }
+  return data;
+}
+
+export async function connectInstagramRequest(payload: {
+  code: string;
+  redirectUri: string;
+}): Promise<Record<string, unknown> | null> {
+  const res = await protectedFetch('/api/meta/connect/instagram', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to connect Instagram account.'),
+      res.status
+    );
+  }
+  return data;
+}
+
+// ─── LEADS & MESSAGES ENDPOINTS ─────────────────────────────────
 
 export async function fetchLeadsRequest(filters: {
   status?: string;
@@ -72,45 +280,117 @@ export async function fetchLeadsRequest(filters: {
   const params: string[] = [];
   if (filters.status) params.push(`status=${encodeURIComponent(filters.status)}`);
   if (filters.month) params.push(`month=${encodeURIComponent(filters.month)}`);
-  const url = params.length ? `${API_URL}?${params.join('&')}` : API_URL;
+  const query = params.length ? `?${params.join('&')}` : '';
 
-  const res = await fetch(url, { headers: getAuthHeaders() });
-  if (res.status === 401 || res.status === 403) throw new UnauthorizedError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-  const data = await res.json();
-  return Array.isArray(data) ? (data as Lead[]) : [];
+  const res = await protectedFetch(`/api/leads${query}`);
+  if (!res.ok) {
+    const data = await readJsonSafe(res);
+    throw new ApiError(extractErrorMessage(data, `HTTP ${res.status}`), res.status);
+  }
+  const body = await res.json();
+  if (!Array.isArray(body)) return [];
+  return (body as Lead[]).map((raw) => ({
+    ...raw,
+    contactId: raw.externalContactId || raw.contactId || raw.phoneNumber || null,
+  }));
 }
 
 export async function updateLeadStatusRequest(
   id: number | string,
   status: LeadStatus
 ): Promise<void> {
-  const res = await fetch(`${API_URL}/${id}/status`, {
+  const res = await protectedFetch(`/api/leads/${encodeURIComponent(String(id))}/status`, {
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getAuthHeaders(),
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
   });
-
-  if (res.status === 401 || res.status === 403) throw new UnauthorizedError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const data = await readJsonSafe(res);
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to update lead status.'),
+      res.status
+    );
+  }
 }
 
-export async function connectMetaCodeRequest(code: string): Promise<void> {
-  const res = await fetch(META_AUTH_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getAuthHeaders(),
-    },
-    body: JSON.stringify({ code }),
-  });
-
-  if (res.status === 401 || res.status === 403) throw new UnauthorizedError();
+export async function fetchLeadMessagesRequest(
+  id: number | string
+): Promise<MessageResponseDto[]> {
+  const res = await protectedFetch(`/api/leads/${encodeURIComponent(String(id))}/messages`);
   if (!res.ok) {
-    throw new Error(await parseErrorMessage(res, 'Failed to link Meta accounts.'));
+    const data = await readJsonSafe(res);
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to load conversation messages.'),
+      res.status
+    );
   }
+  const body = await res.json();
+  return Array.isArray(body) ? (body as MessageResponseDto[]) : [];
+}
+
+export async function sendLeadReplyRequest(
+  id: number | string,
+  payload: { text: string } | { templateName: string; languageCode: string }
+): Promise<MessageResponseDto> {
+  const res = await protectedFetch(`/api/leads/${encodeURIComponent(String(id))}/reply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    const code =
+      typeof data?.code === 'number' || typeof data?.code === 'string'
+        ? data.code
+        : typeof data?.errorCode === 'number' || typeof data?.errorCode === 'string'
+        ? data.errorCode
+        : undefined;
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to send reply.'),
+      res.status,
+      code,
+      data || undefined
+    );
+  }
+  return (data || {}) as unknown as MessageResponseDto;
+}
+
+// ─── WHATSAPP TEMPLATES ENDPOINTS ───────────────────────────────
+
+export async function fetchWhatsAppTemplatesRequest(): Promise<WhatsAppTemplate[]> {
+  const res = await protectedFetch('/api/whatsapp/templates');
+  if (!res.ok) {
+    const data = await readJsonSafe(res);
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to load WhatsApp templates.'),
+      res.status
+    );
+  }
+  const body = await res.json();
+  if (Array.isArray(body)) return body as WhatsAppTemplate[];
+  if (body && typeof body === 'object' && Array.isArray((body as { data?: unknown }).data)) {
+    return (body as { data: WhatsAppTemplate[] }).data;
+  }
+  return [];
+}
+
+export async function createWhatsAppTemplateRequest(payload: {
+  name: string;
+  category: TemplateCategory;
+  language: string;
+  bodyText: string;
+}): Promise<CreateTemplateResponse> {
+  const res = await protectedFetch('/api/whatsapp/templates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    throw new ApiError(
+      extractErrorMessage(data, 'Failed to create WhatsApp template.'),
+      res.status
+    );
+  }
+  return (data || {}) as CreateTemplateResponse;
 }
