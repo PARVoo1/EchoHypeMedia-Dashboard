@@ -18,8 +18,7 @@ export const META_WA_SIGNUP_EXTRAS = {
 export const META_IG_REDIRECT_URI = 'https://app.vedrio.com/';
 export const META_IG_CONFIG_ID = '3656680411170585';
 export const META_IG_LOGIN_URL =
-  `https://www.facebook.com/dialog/oauth?client_id=${encodeURIComponent(META_APP_ID)}&config_id=${encodeURIComponent(META_IG_CONFIG_ID)}&redirect_uri=${encodeURIComponent(META_IG_REDIRECT_URI)}&response_type=code&display=page&prompt=login`;
-
+  `https://www.facebook.com/dialog/oauth?client_id=${encodeURIComponent(META_APP_ID)}&config_id=${encodeURIComponent(META_IG_CONFIG_ID)}&redirect_uri=${encodeURIComponent(META_IG_REDIRECT_URI)}&response_type=code&override_default_response_type=true&display=page&prompt=login`;
 // Google Identity Services Client ID
 export const GOOGLE_CLIENT_ID = '240152168334-ug19vmn1o4mistm3ruk6vlr1ua2uh07r.apps.googleusercontent.com';
 

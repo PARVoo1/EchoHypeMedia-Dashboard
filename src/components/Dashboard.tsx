@@ -92,6 +92,59 @@ function ChannelBadge({ channel }: { channel?: string | null }) {
   );
 }
 
+interface RefreshCountdownProps {
+  intervalSeconds: number;
+  resetToken: number;
+  onRefresh: () => void;
+}
+
+/** Isolated 1s countdown so ticks never re-render Dashboard or ChatDrawer. */
+function RefreshCountdown({
+  intervalSeconds,
+  resetToken,
+  onRefresh,
+}: RefreshCountdownProps) {
+  const [countdown, setCountdown] = useState(intervalSeconds);
+  const remainingRef = useRef(intervalSeconds);
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+
+  useEffect(() => {
+    remainingRef.current = intervalSeconds;
+    setCountdown(intervalSeconds);
+  }, [intervalSeconds, resetToken]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      remainingRef.current -= 1;
+      if (remainingRef.current <= 0) {
+        remainingRef.current = intervalSeconds;
+        setCountdown(intervalSeconds);
+        onRefreshRef.current();
+      } else {
+        setCountdown(remainingRef.current);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [intervalSeconds]);
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        remainingRef.current = intervalSeconds;
+        setCountdown(intervalSeconds);
+        onRefreshRef.current();
+      }}
+      title="Click to refresh leads now"
+      className="inline-flex items-center gap-1.5 min-h-[2.4rem] px-3 bg-stone border border-line hover:border-ink font-mono text-[12px] uppercase tracking-[0.05em] tabular transition-colors cursor-pointer"
+    >
+      <RefreshCw className="h-3.5 w-3.5 text-plum" />
+      <span>{countdown}s</span>
+    </button>
+  );
+}
+
 export function Dashboard({
   session,
   metaRefreshKey,
@@ -105,7 +158,7 @@ export function Dashboard({
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('');
   const [filterMonth, setFilterMonth] = useState('');
-  const [countdown, setCountdown] = useState(REFRESH_INTERVAL);
+  const [refreshResetToken, setRefreshResetToken] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
@@ -114,7 +167,6 @@ export function Dashboard({
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [connectingWa, setConnectingWa] = useState(false);
 
-  const countdownRef = useRef(REFRESH_INTERVAL);
   const filtersRef = useRef({ status: filterStatus, month: filterMonth });
   filtersRef.current = { status: filterStatus, month: filterMonth };
 
@@ -145,8 +197,7 @@ export function Dashboard({
       try {
         const data = await fetchLeadsRequest({ status: s, month: m });
         setLeads(data);
-        countdownRef.current = REFRESH_INTERVAL;
-        setCountdown(REFRESH_INTERVAL);
+        setRefreshResetToken((t) => t + 1);
       } catch (err) {
         if (err instanceof UnauthorizedError) {
           onUnauthorized();
@@ -167,18 +218,16 @@ export function Dashboard({
     loadLeads({ status: filterStatus, month: filterMonth });
   }, [filterStatus, filterMonth, loadLeads]);
 
-  // 30-second live auto-refresh countdown
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      countdownRef.current -= 1;
-      setCountdown(countdownRef.current);
-      if (countdownRef.current <= 0) {
-        countdownRef.current = REFRESH_INTERVAL;
-        setCountdown(REFRESH_INTERVAL);
-        loadLeads({ silent: true });
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
+  const handleCloseChat = useCallback(() => {
+    setSelectedLead(null);
+  }, []);
+
+  const handleCloseGuide = useCallback(() => {
+    setDrawerOpen(false);
+  }, []);
+
+  const handleManualOrTimerRefresh = useCallback(() => {
+    loadLeads({ silent: true });
   }, [loadLeads]);
 
   const handleConnectWhatsApp = useCallback(async () => {
@@ -304,15 +353,11 @@ export function Dashboard({
               <span className="hidden sm:inline">Setup Guide</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => loadLeads()}
-              title="Click to refresh leads now"
-              className="inline-flex items-center gap-1.5 min-h-[2.4rem] px-3 bg-stone border border-line hover:border-ink font-mono text-[12px] uppercase tracking-[0.05em] tabular transition-colors cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-plum" />
-              <span>{countdown}s</span>
-            </button>
+            <RefreshCountdown
+              intervalSeconds={REFRESH_INTERVAL}
+              resetToken={refreshResetToken}
+              onRefresh={handleManualOrTimerRefresh}
+            />
 
             <button
               type="button"
@@ -664,7 +709,7 @@ export function Dashboard({
       <ChatDrawer
         lead={selectedLead}
         metaStatus={metaStatus}
-        onClose={() => setSelectedLead(null)}
+        onClose={handleCloseChat}
         onUnauthorized={onUnauthorized}
         onLeadContacted={handleLeadContacted}
         onNotify={onNotify}
@@ -672,7 +717,7 @@ export function Dashboard({
 
       <GuideDrawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={handleCloseGuide}
         metaStatus={metaStatus}
         onConnectWhatsApp={handleConnectWhatsApp}
         onConnectInstagram={handleConnectInstagram}

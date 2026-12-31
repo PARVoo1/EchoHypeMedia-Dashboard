@@ -112,11 +112,22 @@ export function ChatDrawer({
   const [selectedTemplateKey, setSelectedTemplateKey] = useState('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const lastLeadIdRef = useRef<number | string | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onCloseRef.current = onClose;
+  onUnauthorizedRef.current = onUnauthorized;
 
+  const leadId = lead?.id ?? null;
+  const isOpen = leadId !== null;
   const channel = (lead?.channel || 'WEBSITE').toUpperCase();
   const isWhatsApp = channel === 'WHATSAPP';
   const isInstagram = channel === 'INSTAGRAM';
   const isWebsite = !isWhatsApp && !isInstagram;
+  const isWhatsAppRef = useRef(isWhatsApp);
+  isWhatsAppRef.current = isWhatsApp;
+  const leadIdRef = useRef<number | string | null>(leadId);
+  leadIdRef.current = leadId;
 
   const composerDisabledReason = isWebsite
     ? 'Direct replies are unavailable for website form leads. Contact them via phone or email.'
@@ -126,29 +137,41 @@ export function ChatDrawer({
     ? 'Connect your Instagram account in Meta Integrations above to send replies.'
     : null;
 
-  const loadMessages = useCallback(async () => {
-    if (!lead) return;
-    setLoadingMessages(true);
-    setLoadError(null);
-    try {
-      const data = await fetchLeadMessagesRequest(lead.id);
-      setMessages(data);
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        onUnauthorized();
-        return;
+  const loadMessages = useCallback(
+    async (targetLeadId?: number | string, opts?: { silent?: boolean }) => {
+      const idToFetch = targetLeadId ?? leadIdRef.current;
+      if (idToFetch === null) return;
+      if (!opts?.silent) setLoadingMessages(true);
+      setLoadError(null);
+      try {
+        const data = await fetchLeadMessagesRequest(idToFetch);
+        if (leadIdRef.current === idToFetch) {
+          setMessages(data);
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          onUnauthorizedRef.current();
+          return;
+        }
+        if (leadIdRef.current === idToFetch) {
+          setLoadError(err instanceof Error ? err.message : 'Failed to load messages.');
+        }
+      } finally {
+        if (!opts?.silent && leadIdRef.current === idToFetch) {
+          setLoadingMessages(false);
+        }
       }
-      setLoadError(err instanceof Error ? err.message : 'Failed to load messages.');
-    } finally {
-      setLoadingMessages(false);
-    }
-  }, [lead, onUnauthorized]);
+    },
+    []
+  );
 
-  const loadTemplates = useCallback(async () => {
-    if (!lead || !isWhatsApp) return;
+  const loadTemplates = useCallback(async (targetLeadId?: number | string) => {
+    const idToFetch = targetLeadId ?? leadIdRef.current;
+    if (idToFetch === null || !isWhatsAppRef.current) return;
     setLoadingTemplates(true);
     try {
       const list = await fetchWhatsAppTemplatesRequest();
+      if (leadIdRef.current !== idToFetch) return;
       setTemplates(list);
       const firstApproved = list.find((t) => t.status === 'APPROVED') || list[0];
       if (firstApproved) {
@@ -156,36 +179,54 @@ export function ChatDrawer({
       }
     } catch (err) {
       if (err instanceof UnauthorizedError) {
-        onUnauthorized();
+        onUnauthorizedRef.current();
         return;
       }
       console.error('Failed to load templates for drawer:', err);
     } finally {
-      setLoadingTemplates(false);
+      if (leadIdRef.current === idToFetch) {
+        setLoadingTemplates(false);
+      }
     }
-  }, [lead, isWhatsApp, onUnauthorized]);
+  }, []);
 
+  // Overlay Escape key & body scroll lock (uses ref so callback identity never resets draft)
   useEffect(() => {
-    if (!lead) return;
-    setReplyMode('text');
-    setText('');
-    setWindowError(null);
-    loadMessages();
-    if (isWhatsApp) loadTemplates();
-
+    if (!isOpen) return;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [lead, isWhatsApp, loadMessages, loadTemplates, onClose]);
+  }, [isOpen]);
+
+  // Reset draft & fetch conversation ONLY when selected leadId actually changes
+  useEffect(() => {
+    if (leadId === null) {
+      lastLeadIdRef.current = null;
+      return;
+    }
+    if (lastLeadIdRef.current === leadId) return;
+    lastLeadIdRef.current = leadId;
+
+    setReplyMode('text');
+    setText('');
+    setWindowError(null);
+    setMessages([]);
+    loadMessages(leadId);
+    if (isWhatsAppRef.current) {
+      loadTemplates(leadId);
+    }
+  }, [leadId, loadMessages, loadTemplates]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!loadingMessages && messages.length > 0) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages.length, loadingMessages]);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -294,6 +335,7 @@ export function ChatDrawer({
           />
 
           <motion.aside
+            key={String(lead.id)}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -346,7 +388,7 @@ export function ChatDrawer({
                   <button
                     type="button"
                     aria-label="Refresh messages"
-                    onClick={loadMessages}
+                    onClick={() => loadMessages()}
                     disabled={loadingMessages}
                     className="p-1.5 text-paper/80 hover:text-lime transition-colors cursor-pointer"
                   >
